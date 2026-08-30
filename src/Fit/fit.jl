@@ -110,12 +110,7 @@ function init(
     x_train = needs_x ? feature_matrix(df, features) : nothing
     embed_chain = Models.Embeddings.build_embedding_chain(embed_config, features; x_train)
     ins = Models.Embeddings.embedding_width(embed_chain, feature_matrix(first(df, 1), features), default_rng())
-    core_chain = config.arch(; ins, outsize, loss)
-    chain = if uses_batch_mask(core_chain)
-        MaskedModel(embed_chain, core_chain)
-    else
-        Chain(embed_chain, core_chain)
-    end
+    chain = Models.build_chain(config.arch, embed_chain; ins, outsize, loss)
 
     info = Dict(
         :nrounds => 0,
@@ -136,8 +131,9 @@ function init(
 
     ps, st = Lux.setup(rng, m.chain) |> dev
     data = Models.train_dataloader(
-        config.arch, m, data, df; feature_names, target_name, loss, scalers, batchsize, dev, rng
-    )
+        config.arch, m, data, df;
+        feature_names, target_name, weight_name, offset_name, group_name,
+        loss, scalers, batchsize, dev, rng, backend=config.backend)
     opt = OptimiserChain(NAdam(config.lr), WeightDecay(config.wd))
     ts = Training.TrainState(m.chain, ps, st, opt)
 
