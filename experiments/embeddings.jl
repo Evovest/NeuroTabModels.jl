@@ -2,6 +2,20 @@ using Random
 using Lux
 using DataFrames
 
+using NeuroTabModels
+using NeuroTabModels.Models.Embeddings: EmbeddingLayer
+embedding_config = Dict(:num => Dict(:type => "batchnorm", :d_embedding => 4))
+
+embed = EmbeddingLayer(embedding_config)
+Lux.setup()
+
+# Build chain: optional embeddings + architecture backbone
+needs_x = Models.Embeddings.needs_x_train(embed_config)
+x_train = needs_x ? permutedims(feature_matrix(df, feature_names, cat_levels)) : nothing
+embed_chain = Models.Embeddings.build_embedding_chain(embed_config, feature_names; x_train, cat_levels)
+ins = Models.Embeddings.embedding_width(embed_chain, zeros(Float32, nfeats, 2), default_rng())
+core_chain = config.arch(; ins, outsize, loss)
+
 rng = Random.Xoshiro(123)
 batch = 16
 nfeats = 3
