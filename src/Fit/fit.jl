@@ -113,11 +113,16 @@ function init(
     ) |> dev
 
     # Build chain: optional embeddings + architecture backbone
-    needs_x = Models.Embeddings.needs_x_train(embed_config)
+    needs_x = Models.Embeddings.needs_x_train(embed_config) || owns_embedding(config.arch)
     x_train = needs_x ? feature_matrix(df, features) : nothing
-    embed_chain = Models.Embeddings.build_embedding_chain(embed_config, features; x_train)
-    ins = Models.Embeddings.embedding_width(embed_chain, feature_matrix(first(df, 1), features), default_rng())
-    core_chain = config.arch(; ins, outsize, loss)
+    if owns_embedding(config.arch)
+        embed_chain = NoOpLayer()
+        core_chain = config.arch(; outsize, features, embedding=embed_config, x_train)
+    else
+        embed_chain = Models.Embeddings.build_embedding_chain(embed_config, features; x_train)
+        ins = Models.Embeddings.embedding_width(embed_chain, feature_matrix(first(df, 1), features), default_rng())
+        core_chain = config.arch(; ins, outsize, loss)
+    end
     chain = if uses_batch_mask(core_chain)
         MaskedModel(embed_chain, core_chain)
     else

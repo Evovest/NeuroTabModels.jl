@@ -1,13 +1,13 @@
 module Models
 
-export NeuroTabModel, Architecture, uses_batch_mask, MaskedModel
+export NeuroTabModel, Architecture, uses_batch_mask, owns_embedding, MaskedModel
 export MaskedBatchNorm, CarryMask, MaskSkip, GroupedDense, AttnResidual, ResidualScale
 export Embeddings, EmbeddingLayer
 export LinearEmbeddings, PeriodicEmbeddings, PiecewiseLinearEmbeddings
 export BatchNormEmbeddings, LayerNormEmbeddings, TemporalEmbeddings, CategoricalEmbeddings, IdentityEmbedding
 export AbstractNumericalEmbedding, AbstractTemporalEmbedding, AbstractCategoricalEmbedding, AbstractEmbedding
 export NeuroTreeConfig, MLPConfig, MLPAttnConfig, NeuroTreeAttnConfig
-export ResNetConfig, TabMConfig, MOETreeConfig, ModernNCAConfig
+export ResNetConfig, TabMConfig, MOETreeConfig, ModernNCAConfig, MaskTabConfig
 
 using ..Losses
 using Lux: Chain
@@ -57,6 +57,14 @@ override this.
 """
 uses_batch_mask(::Any) = false
 uses_batch_mask(c::Chain) = any(uses_batch_mask, c.layers)
+
+"""
+    owns_embedding(arch) -> Bool
+
+Whether `arch` builds and runs the embedding itself, for models that also need the raw input.
+Its builder then takes `embedding` (the embedding config), `features` and `x_train` instead of `ins`.
+"""
+owns_embedding(::Architecture) = false
 
 """
     MaskedModel(embed, core)
@@ -170,5 +178,8 @@ using .TabM
 
 include("ModernNCA/modernnca.jl")
 using .ModernNCA
+
+include("MaskTab/masktab.jl")
+using .MaskTab
 
 end
