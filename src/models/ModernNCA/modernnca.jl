@@ -4,7 +4,8 @@ export ModernNCAConfig
 
 import ..Models
 import ..Models: Architecture, NeuroTabModel
-import ..Losses: LossType, MSE, MAE, LogLoss, MLogLoss
+import ..Losses: LossType, MSE, MAE, Huber, LogLoss, MLogLoss
+import ...Data: feature_matrix
 
 using Lux
 using Lux: Functors
@@ -14,7 +15,7 @@ using ChainRulesCore: ChainRulesCore, RuleConfig, HasReverseMode, NoTangent, Zer
     rrule_via_ad, unthunk
 using Random: randperm, AbstractRNG
 using StatsBase: sample
-using DataFrames: AbstractDataFrame, select
+using DataFrames: AbstractDataFrame
 using CategoricalArrays
 
 """
@@ -67,8 +68,8 @@ Build a `ModernNCAModel` with a `NoOpLayer` embedding. Prefer
 
 # Arguments
 - `ins`: number of input features after embedding (or raw features if `NoOpLayer`).
-- `outsize`: output size (`1` for MSE/MAE/LogLoss, `K` for MLogLoss).
-- `loss`: `MSE`, `MAE`, `LogLoss`, or `MLogLoss`.
+- `outsize`: output size (`1` for MSE/MAE/Huber/LogLoss, `K` for MLogLoss).
+- `loss`: `MSE`, `MAE`, `Huber`, `LogLoss`, or `MLogLoss`.
 """
 (cfg::ModernNCAConfig)(; ins, outsize, loss::LossType=MSE(), kwargs...) =
     _build_model(cfg, NoOpLayer(), ins, outsize, loss)
@@ -83,8 +84,8 @@ corpus rows share one encoder.
 - `cfg`: ModernNCA config.
 - `embedding`: feature-embedding layer.
 - `ins`: embedding output dimension (encoder input size).
-- `outsize`: output size (`1` for MSE/MAE/LogLoss, `K` for MLogLoss).
-- `loss`: `MSE`, `MAE`, `LogLoss`, or `MLogLoss`.
+- `outsize`: output size (`1` for MSE/MAE/Huber/LogLoss, `K` for MLogLoss).
+- `loss`: `MSE`, `MAE`, `Huber`, `LogLoss`, or `MLogLoss`.
 """
 Models.build_chain(cfg::ModernNCAConfig, embedding; ins, outsize, loss, kwargs...) =
     _build_model(cfg, embedding, ins, outsize, loss)
@@ -146,27 +147,27 @@ function Base.iterate(l::ModernNCALoader, state=nothing)
 end
 
 """
-    build_corpus(df, feature_names, target_name, loss, scalers) -> (full_x, full_y)
+    build_corpus(df, features, target_name, loss, scalers) -> (full_x, full_y)
 
 Feature matrix `(ins, N)` as `Float32` and encoded targets.
 
 # Arguments
 - `df`: training data frame.
-- `feature_names`: columns used as features.
+- `features`: feature layout from `m.info[:features]`.
 - `target_name`: target column.
-- `loss`: `MSE`, `MAE`, `LogLoss`, or `MLogLoss`.
-- `scalers`: target mean/std for MSE/MAE, or `nothing`.
+- `loss`: `MSE`, `MAE`, `Huber`, `LogLoss`, or `MLogLoss`.
+- `scalers`: target mean/std for MSE/MAE/Huber, or `nothing`.
 """
-function build_corpus(df::AbstractDataFrame, feature_names, target_name,
+function build_corpus(df::AbstractDataFrame, features, target_name,
     loss::LossType, scalers)
-    full_x = permutedims(Matrix{Float32}(select(df, collect(feature_names))))
+    full_x = feature_matrix(df, features)
     return full_x, _encode_targets(df, target_name, loss, scalers)
 end
 
 """
     _encode_targets(df, target_name, loss, scalers)
 
-MLogLoss: 1-based `UInt32` codes. LogLoss: `Float32` in `{0, 1}`. MSE/MAE:
+MLogLoss: 1-based `UInt32` codes. LogLoss: `Float32` in `{0, 1}`. MSE/MAE/Huber:
 `Float32`, scaled.
 """
 _encode_targets(df, target_name, ::MLogLoss, _) =
@@ -180,7 +181,7 @@ function _encode_targets(df, target_name, ::LogLoss, _)
     return Float32.(CategoricalArrays.levelcode.(col) .- 1)
 end
 
-function _encode_targets(df, target_name, ::Union{MSE,MAE}, scalers)
+function _encode_targets(df, target_name, ::Union{MSE,MAE,Huber}, scalers)
     y = Float32.(df[!, target_name])
     isnothing(scalers) || (y .= (y .- scalers.mu) ./ scalers.sigma)
     return y
@@ -198,7 +199,6 @@ is supported. Weights, offsets, and group padding are rejected.
 - `cfg`: ModernNCA config.
 - `m`: fitted model wrapper.
 - `df`: training data frame.
-- `feature_names`
 - `target_name`
 - `loss`
 - `scalers`
@@ -207,7 +207,7 @@ is supported. Weights, offsets, and group padding are rejected.
 - `rng`
 """
 function Models.train_dataloader(cfg::ModernNCAConfig, m::NeuroTabModel, ::Any, df;
-    feature_names, target_name, loss, scalers, batchsize, dev, rng,
+    target_name, loss, scalers, batchsize, dev, rng,
     weight_name=nothing, offset_name=nothing, group_name=nothing, backend=:zygote, kwargs...)
     backend == :zygote ||
         throw(ArgumentError("ModernNCA training supports only the Zygote backend (got $backend)"))
@@ -215,7 +215,7 @@ function Models.train_dataloader(cfg::ModernNCAConfig, m::NeuroTabModel, ::Any, 
         ((weight_name, :weight_name), (offset_name, :offset_name), (group_name, :group_name))
         isnothing(val) || throw(ArgumentError("ModernNCA does not support `$name`"))
     end
-    cx, cy = build_corpus(df, feature_names, target_name, loss, scalers)
+    cx, cy = build_corpus(df, m.info[:features], target_name, loss, scalers)
     m.info[:nca_ref] = (cx=cx, cy=cy)
     n = size(cx, 2)
     batchsize = min(batchsize, n)

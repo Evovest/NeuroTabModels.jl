@@ -32,7 +32,7 @@ function _backbone(cfg::ModernNCAConfig, ins::Int)
 end
 
 function _build_model(cfg, embedding, ins, outsize, loss)
-    loss isa Union{MSE,MAE,LogLoss,MLogLoss} ||
+    loss isa Union{MSE,MAE,Huber,LogLoss,MLogLoss} ||
         throw(ArgumentError("ModernNCA does not support $(nameof(typeof(loss)))"))
     return ModernNCAModel(embedding, _backbone(cfg, ins), cfg, Int(outsize), loss)
 end
@@ -75,7 +75,7 @@ end
 Store targets per loss: a `(1, N)` row for regression/binary, class codes for
 multiclass (a `(K, N)` one-hot is only built per chunk).
 """
-_target_layout(::Union{MSE,MAE,LogLoss}, y) = reshape(y, 1, :)
+_target_layout(::Union{MSE,MAE,Huber,LogLoss}, y) = reshape(y, 1, :)
 _target_layout(::MLogLoss, y) = y
 
 """
@@ -83,7 +83,7 @@ _target_layout(::MLogLoss, y) = y
 
 `(outsize, length(idx))` target block for keys `idx`.
 """
-_target_block(::Union{MSE,MAE,LogLoss}, y, idx, _) = view(y, :, idx)
+_target_block(::Union{MSE,MAE,Huber,LogLoss}, y, idx, _) = view(y, :, idx)
 _target_block(::MLogLoss, y, idx, n::Int) =
     ((k, c) -> ifelse(k == c, 1.0f0, 0.0f0)).(
         reshape(UInt32(1):UInt32(n), :, 1), reshape(view(y, idx), 1, :))
@@ -96,7 +96,7 @@ _target_block(m::ModernNCAModel, y, idx) = _target_block(m.loss, y, idx, m.outsi
 Map the weighted target average to what each loss expects: a mean (MSE), a
 probability (LogLoss), or a class distribution (MLogLoss).
 """
-_finalize(::Union{MSE,MAE}, p) = p
+_finalize(::Union{MSE,MAE,Huber}, p) = p
 _finalize(::LogLoss, p) = (p = clamp.(p, 1.0f-6, 1.0f0 - 1.0f-6); log.(p ./ (1.0f0 .- p)))
 _finalize(::MLogLoss, p) = log.(clamp.(p, 1.0f-7, Inf32))
 
