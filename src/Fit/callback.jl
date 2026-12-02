@@ -50,7 +50,7 @@ function CallBack(
     deval =
         get_df_loader_train(
             dfg; feature_names=m.info[:features], target_name, weight_name, offset_name, scalers, batchsize,
-            shuffle=false
+            shuffle=false, target_levels=m.info[:target_levels]
         ) |> dev
 
     ps, st = ts.parameters, testmode(ts.states)
