@@ -20,6 +20,7 @@ pages = [
         "NeuroTrees" => ["design" => "design.md", "API" => "models/neurotrees.md"],
         "TabM" => "models/tabM.md",
         "ModernNCA" => "models/modernnca.md",
+        "MaskTab" => "models/masktab.md",
     ],
     "Layers" => "models/layers.md",
     "Padding and masks" => "models/padding-mask.md",

@@ -102,8 +102,13 @@ _aggregate(loss, pred, y, w) = _reduce(_pointwise(loss, pred, y), _reshape_3d(w)
 function (loss::LossType)(model, ps, st, data)
     pred, st_ = _forward(model, ps, st, _model_x(model, data))
     pred = _apply_offset(pred, _offset(data))
-    return _aggregate(loss, pred, _reshape_3d(_target(data)), _weight(data)), st_, NamedTuple()
+    return _aggregate(loss, pred, _reshape_3d(_target(data)), _weight(data)) + _aux_loss(st_), st_, NamedTuple()
 end
+
+# Training-only losses a layer reports as `aux_loss` in its state, e.g. MaskTab's reconstruction loss.
+_aux_loss(_) = false
+_aux_loss(st::NamedTuple) = mapreduce(_aux_loss, +, values(st); init=false) + _own_aux_loss(st)
+_own_aux_loss(st::NamedTuple) = haskey(st, :aux_loss) ? sum(st.aux_loss) : false
 
 _pointwise(::MSE, pred, y) = (pred .- y) .^ 2
 _pointwise(::MAE, pred, y) = abs.(pred .- y)

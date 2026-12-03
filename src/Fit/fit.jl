@@ -94,6 +94,13 @@ function init(
             (embed_config = EmbeddingLayer(embed_config.num, embed_config.temp, CategoricalEmbeddings(; features=auto)))
     end
     cat_features = isnothing(embed_config.cat) ? Symbol[] : embed_config.cat.features
+    temp_feature = isnothing(embed_config.temp) ? nothing : embed_config.temp.feature
+    for f in setdiff(feature_names, cat_features)
+        any(v -> ismissing(v) || isnan(v), df[!, f]) || continue
+        f == temp_feature && error("Temporal feature `$f` has missing values, which are not supported.")
+        hasproperty(embed_config.num, :missing_token) && embed_config.num.missing_token ||
+            error("Feature `$f` has missing values, which need a numerical embedding with `missing_token=true`.")
+    end
     cat_levels = Dict{Symbol,Vector}(f => CategoricalArrays.levels(df[!, f]) for f in cat_features)
     features = Models.Embeddings.embedding_inputs(embed_config, feature_names, cat_levels)
 
@@ -106,11 +113,16 @@ function init(
     ) |> dev
 
     # Build chain: optional embeddings + architecture backbone
-    needs_x = Models.Embeddings.needs_x_train(embed_config)
+    needs_x = Models.Embeddings.needs_x_train(embed_config) || owns_embedding(config.arch)
     x_train = needs_x ? feature_matrix(df, features) : nothing
-    embed_chain = Models.Embeddings.build_embedding_chain(embed_config, features; x_train)
-    ins = Models.Embeddings.embedding_width(embed_chain, feature_matrix(first(df, 1), features), default_rng())
-    core_chain = config.arch(; ins, outsize, loss)
+    if owns_embedding(config.arch)
+        embed_chain = NoOpLayer()
+        core_chain = config.arch(; outsize, features, embedding=embed_config, x_train)
+    else
+        embed_chain = Models.Embeddings.build_embedding_chain(embed_config, features; x_train)
+        ins = Models.Embeddings.embedding_width(embed_chain, feature_matrix(first(df, 1), features), default_rng())
+        core_chain = config.arch(; ins, outsize, loss)
+    end
     chain = if uses_batch_mask(core_chain)
         MaskedModel(embed_chain, core_chain)
     else
