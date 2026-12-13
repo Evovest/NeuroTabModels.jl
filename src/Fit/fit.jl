@@ -54,8 +54,7 @@ function init(
     loss = LossType(config.loss)
     hasproperty(config.arch, :MLE_tree_split) && config.arch.MLE_tree_split && !(loss isa GaussianMLE) &&
         error("`MLE_tree_split` requires `loss=:gaussian_mle`.")
-    T > 1 && (loss isa MLogLoss || config.arch isa ModernNCAConfig) &&
-        error("Multiple targets are not supported with `loss=:mlogloss` or `ModernNCAConfig`.")
+    T > 1 && loss isa MLogLoss && error("Multiple targets are not supported with `loss=:mlogloss`.")
     allunique(targets) || error("`target_name` has duplicate names.")
     for t in targets
         t in feature_names && error("Target `$t` is also listed in `feature_names`.")
@@ -110,12 +109,7 @@ function init(
     x_train = needs_x ? feature_matrix(df, features) : nothing
     embed_chain = Models.Embeddings.build_embedding_chain(embed_config, features; x_train)
     ins = Models.Embeddings.embedding_width(embed_chain, feature_matrix(first(df, 1), features), default_rng())
-    core_chain = config.arch(; ins, outsize, loss)
-    chain = if uses_batch_mask(core_chain)
-        MaskedModel(embed_chain, core_chain)
-    else
-        Chain(embed_chain, core_chain)
-    end
+    chain = Models.build_chain(config.arch, embed_chain; ins, outsize, loss)
 
     info = Dict(
         :nrounds => 0,
@@ -136,8 +130,9 @@ function init(
 
     ps, st = Lux.setup(rng, m.chain) |> dev
     data = Models.train_dataloader(
-        config.arch, m, data, df; feature_names, target_name, loss, scalers, batchsize, dev, rng
-    )
+        config.arch, m, data, df;
+        feature_names, target_name, weight_name, offset_name, group_name,
+        loss, scalers, batchsize, dev, rng, backend=config.backend)
     opt = OptimiserChain(NAdam(config.lr), WeightDecay(config.wd))
     ts = Training.TrainState(m.chain, ps, st, opt)
 
@@ -177,7 +172,7 @@ Training function of NeuroTabModels' internal API.
 - `feature_names`: Required. A `Vector{Symbol}` or `Vector{String}` of the feature names to use.
 - `target_name`: Required. A `Symbol` or `String`, or a vector of them for multiple targets.
   Predictions are then `(nobs, T)`, or `(nobs, 2T)` for `:gaussian_mle` (μ₁, σ₁, μ₂, σ₂, …).
-  Not supported with `:mlogloss` or `ModernNCAConfig`.
+  Not supported with `:mlogloss` or ModernNCA.
 - `weight_name=nothing`: Optional. A `Symbol` or `String` indicating the sample weights column.
   With `group_name`, weights must be non-negative and finite, and they act within each group: each step
   is normalised by its group's own weight sum.

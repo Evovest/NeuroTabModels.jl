@@ -81,7 +81,7 @@ end
     @test first(L.MSE()(idm, nothing, nothing, (pred, y))) ≈ first(L.MSE()(idm, nothing, nothing, (pred, y, w)))
     p2, y2 = dropdims(pred; dims=2), dropdims(y; dims=2)
     for d in ((pred, y2), (pred, y2, w))
-        num, den = CB._build_eval_step(idm, MT.mse, d, nothing, nothing; reactant=false)(d..., nothing, nothing)
+        num, den = CB._build_eval_step(idm, MT.mse, d, nothing, nothing, Val(:zygote))(d..., nothing, nothing)
         @test num / den ≈ mean((p2 .- y2) .^ 2)
     end
 

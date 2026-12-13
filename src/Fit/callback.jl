@@ -20,6 +20,7 @@ struct CallBack{D,C}
 end
 
 function (cb::CallBack)(logger, iter, ts::Training.TrainState)
+    Models.prepare_eval!(ts.model, cb.deval, ts.parameters, testmode(ts.states))
     metric = Metrics.get_metric(ts, cb.deval, cb.eval_compiled)
     update_logger!(logger; iter, metric)
     return nothing
@@ -56,36 +57,34 @@ function CallBack(
     ps, st = ts.parameters, testmode(ts.states)
     deval = Models.eval_dataloader(m.chain, m.info, deval, dev, ps, st)
     d0 = first(deval)
-    eval_compiled = _build_eval_step(ts.model, feval, d0, ps, st; reactant=config.backend == :reactant)
+    eval_compiled = _build_eval_step(ts.model, feval, d0, ps, st, Val(config.backend))
 
     return CallBack(deval, eval_compiled)
 end
 
-function _build_eval_step(chain, feval, d0, ps, st; reactant::Bool)
+function _build_eval_step(chain, feval, d0, ps, st, backend::Val)
     if length(d0) == 2
         function _step2(x, y, ps, st)
             m = x -> reduce_pred(first(chain(x, ps, st)))
             return feval(m, x, y; agg=sum), eltype(y)(length(y))
         end
-        return reactant ? _compile_eval_step(Val(:reactant), _step2, d0[1], d0[2], ps, st) : _step2
+        return Models.compile_fn(backend, _step2, d0[1], d0[2], ps, st)
     elseif length(d0) == 3
         function _step3(x, y, w, ps, st)
             xin = masked_input(chain, x)
             m = x -> reduce_pred(first(chain(x, ps, st)))
             return feval(m, xin, y, w; agg=sum), sum(w) * size(y, 1)
         end
-        return reactant ? _compile_eval_step(Val(:reactant), _step3, d0[1], d0[2], d0[3], ps, st) : _step3
+        return Models.compile_fn(backend, _step3, d0[1], d0[2], d0[3], ps, st)
     else
         function _step4(x, y, w, offset, ps, st)
             xin = masked_input(chain, x)
             m = x -> reduce_pred(first(chain(x, ps, st)))
             return feval(m, xin, y, w, offset; agg=sum), sum(w) * size(y, 1)
         end
-        return reactant ? _compile_eval_step(Val(:reactant), _step4, d0[1], d0[2], d0[3], d0[4], ps, st) : _step4
+        return Models.compile_fn(backend, _step4, d0[1], d0[2], d0[3], d0[4], ps, st)
     end
 end
-
-_compile_eval_step(::Val{D}, step, args...) where {D} = step
 
 function init_logger(config::LearnerTypes)
     logger = Dict(

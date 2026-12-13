@@ -7,7 +7,6 @@ using Reactant: @compile
 
 import NeuroTabModels.Infer: _get_device, _infer_loop, _infer_grp_loop
 import NeuroTabModels.Fit: _single_train_step!
-import NeuroTabModels.Fit.CallBacks: _compile_eval_step
 
 using NeuroTabModels.Infer: _forward_reduce
 
@@ -20,7 +19,7 @@ _same_shape(a::AbstractArray, b::AbstractArray) = size(a) == size(b)
 _same_shape(a::Tuple, b::Tuple) =
     length(a) == length(b) && all(_same_shape(ai, bi) for (ai, bi) in zip(a, b))
 _same_shape(a::NamedTuple, b::NamedTuple) = _same_shape(values(a), values(b))
-_same_shape(_, _) = false
+_same_shape(a, b) = a === b   # non-array batch parts must be the same object
 
 function _infer_loop(::Val{:reactant}, chain, data, x0, dev, cdev, ps, st)
     compiled = @compile _forward_reduce(chain, dev(x0), ps, st)
@@ -55,6 +54,6 @@ end
 _single_train_step!(::Val{:reactant}, ad_backend, lux_loss, d, ts) =
     Training.single_train_step!(ad_backend, lux_loss, d, ts; return_gradients=Val(false))
 
-_compile_eval_step(::Val{:reactant}, step, args...) = @compile step(args...)
+NeuroTabModels.Models.compile_fn(::Val{:reactant}, f, args...) = @compile f(args...)
 
 end
