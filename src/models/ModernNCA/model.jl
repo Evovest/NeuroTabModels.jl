@@ -37,6 +37,8 @@ function _backbone(cfg::ModernNCAConfig, ins::Int)
 end
 
 function _build_model(cfg, embedding, ins, outsize, loss)
+    loss isa Union{MSE,MAE,Huber,Pearson,Poisson,Tweedie,LogLoss,MLogLoss,GaussianMLE} ||
+        throw(ArgumentError("ModernNCA does not support $(nameof(typeof(loss)))"))
     metric = cfg.distance === :cosine ? Cosine() : Euclidean()
     return ModernNCAModel(embedding, _backbone(cfg, ins), cfg, metric, Int(outsize), loss)
 end

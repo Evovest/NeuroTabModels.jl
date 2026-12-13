@@ -14,6 +14,7 @@ end
     x = randn(rng, Float32, 40, 4)
     df = DataFrame(x, :auto)
     df.y = x[:, 1] .- 0.5f0 .* x[:, 2]
+    df.c = Float32.(rand(rng, 0:5, 40))
     dtrain, deval = df[1:32, :], df[33:end, :]
     features = names(df, r"x")
 
@@ -51,6 +52,12 @@ end
     @test size(prediction) == (nrow(deval), 2)
     @test all(isfinite, prediction) && all(>(0), prediction[:, 2])
 
+    # Poisson predicts the log of the weighted mean count; inference maps it back with exp.
+    learner = NeuroTabRegressor(arch; loss=:poisson, nrounds=2, batchsize=16, backend=:reactant, device=:cpu)
+    model = NeuroTabModels.fit(learner, dtrain; feature_names=features, target_name=:c, deval, verbosity=0)
+    prediction = Array(model(deval))
+    @test length(prediction) == nrow(deval) && all(>(0), prediction)
+
     # Rejected configurations and training options.
     mse = NeuroTabModels.Losses.MSE()
     arch = NeuroTabModels.ModernNCAConfig(; d_embedding=8, n_blocks=0)
@@ -71,6 +78,8 @@ end
         (NeuroTabModels.Losses.MSE(), 1, n -> randn(rng, Float32, n)),
         (NeuroTabModels.Losses.GaussianMLE(), 2, n -> randn(rng, Float32, n)),
         (NeuroTabModels.Losses.Poisson(), 1, n -> Float32.(rand(rng, 0:5, n))),
+        (NeuroTabModels.Losses.Tweedie(), 1, n -> abs.(randn(rng, Float32, n))),
+        (NeuroTabModels.Losses.Pearson(), 1, n -> randn(rng, Float32, n)),
         (NeuroTabModels.Losses.LogLoss(), 1, n -> Float32.(rand(rng, 0:1, n))),
         (NeuroTabModels.Losses.MLogLoss(), 5, n -> UInt32.(rand(rng, 1:5, n))),
     ), distance in (:euclidean, :cosine)
