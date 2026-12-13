@@ -43,11 +43,19 @@ end
         select!(deval, Not(:group))
     end
 
+    # GaussianMLE predicts a mean and a scale from one target block.
+    arch = NeuroTabModels.ModernNCAConfig(; d_embedding=8, n_blocks=0, sample_rate=0.5, corpus_chunk_size=7)
+    learner = NeuroTabRegressor(arch; loss=:gaussian_mle, nrounds=2, batchsize=16, backend=:reactant, device=:cpu)
+    model = NeuroTabModels.fit(learner, dtrain; feature_names=features, target_name=:y, deval, verbosity=0)
+    prediction = Array(model(deval))
+    @test size(prediction) == (nrow(deval), 2)
+    @test all(isfinite, prediction) && all(>(0), prediction[:, 2])
+
     # Rejected configurations and training options.
     mse = NeuroTabModels.Losses.MSE()
     arch = NeuroTabModels.ModernNCAConfig(; d_embedding=8, n_blocks=0)
     @test_throws ArgumentError NeuroTabModels.ModernNCAConfig(; corpus_chunk_size=0)
-    @test_throws ArgumentError arch(; ins=4, outsize=2, loss=NeuroTabModels.Losses.GaussianMLE())
+    @test_throws ArgumentError arch(; ins=4, outsize=1, loss=NeuroTabModels.Losses.Poisson())
     fitted = NeuroTabModels.Models.NeuroTabModel(mse, arch(; ins=4, outsize=1, loss=mse), Dict{Symbol,Any}())
     kw = (; feature_names=features, target_name=:y, loss=mse, scalers=nothing, batchsize=8, dev=identity, rng)
     for bad in ((; weight_name=:w), (; offset_name=:o), (; group_name=:g), (; backend=:enzyme),
@@ -62,6 +70,7 @@ end
 
     for (loss, outsize, make_y) in (
         (NeuroTabModels.Losses.MSE(), 1, n -> randn(rng, Float32, n)),
+        (NeuroTabModels.Losses.GaussianMLE(), 2, n -> randn(rng, Float32, n)),
         (NeuroTabModels.Losses.LogLoss(), 1, n -> Float32.(rand(rng, 0:1, n))),
         (NeuroTabModels.Losses.MLogLoss(), 5, n -> UInt32.(rand(rng, 1:5, n))),
     ), distance in (:euclidean, :cosine)
