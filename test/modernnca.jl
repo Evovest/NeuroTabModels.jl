@@ -62,6 +62,7 @@ end
     mse = NeuroTabModels.Losses.MSE()
     arch = NeuroTabModels.ModernNCAConfig(; d_embedding=8, n_blocks=0)
     @test_throws ArgumentError NeuroTabModels.ModernNCAConfig(; corpus_chunk_size=0)
+    @test NeuroTabModels.ModernNCAConfig(; distance="cosine").distance === :cosine
     fitted = NeuroTabModels.Models.NeuroTabModel(mse, arch(; ins=4, outsize=1, loss=mse), Dict{Symbol,Any}())
     kw = (; feature_names=features, target_name=:y, loss=mse, scalers=nothing, batchsize=8, dev=identity, rng)
     for bad in ((; weight_name=:w), (; offset_name=:o), (; group_name=:g), (; backend=:enzyme),

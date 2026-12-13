@@ -54,9 +54,10 @@ end
 function ModernNCAConfig(;
     d_embedding::Int=128, n_blocks::Int=2, d_block::Int=256,
     dropout::Real=0.1, temperature::Real=1.0, sample_rate::Real=0.5,
-    distance::Symbol=:euclidean, corpus_chunk_size::Int=2048, eps::Real=1.0f-8,
+    distance=:euclidean, corpus_chunk_size::Int=2048, eps::Real=1.0f-8,
 )
     corpus_chunk_size > 0 || throw(ArgumentError("corpus_chunk_size must be positive"))
+    distance = Symbol(distance)
     distance in (:euclidean, :cosine) ||
         throw(ArgumentError("distance must be :euclidean or :cosine (got :$distance)"))
     return ModernNCAConfig(d_embedding, n_blocks, d_block, Float32(dropout),
