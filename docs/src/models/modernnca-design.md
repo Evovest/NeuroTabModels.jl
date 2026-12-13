@@ -34,7 +34,7 @@ $$\hat{p} = \sum_{j=1}^{N} \alpha_j y_j$$
 
 Here $T$ is a temperature. A small $T$ makes the model listen only to the very closest rows.
 
-- **Regression:** $y_j$ is a number and $\hat{p}$ is the prediction.
+- **Regression:** $y_j$ is a number and $\hat{p}$ is the prediction. Poisson and Tweedie take its log, which is what their log link expects.
 - **Multiclass:** $y_j$ is a one-hot vector, so $\hat{p}$ is a probability for each class, and the loss is $-\log \hat{p}_y$.
 - **Binary:** $y_j$ is 0 or 1, so $\hat{p}$ is the probability of the positive class. It is converted to a logit before the loss.
 - **Gaussian MLE** (not in the paper): the mean is $\hat{p}$ and the variance is the weighted average of $y_j^2$ minus $\hat{p}^2$, so the predicted scale is the spread of the candidates' targets.

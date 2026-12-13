@@ -4,7 +4,7 @@ export ModernNCAConfig
 
 import ..Models
 import ..Models: Architecture, NeuroTabModel
-import ..Losses: LossType, MSE, MAE, Huber, LogLoss, MLogLoss, GaussianMLE
+import ..Losses: LossType, MSE, MAE, Huber, Pearson, Poisson, Tweedie, LogLoss, MLogLoss, GaussianMLE
 import ...Data: feature_matrix
 
 using Lux
@@ -73,8 +73,8 @@ Build a `ModernNCAModel` with a `NoOpLayer` embedding. Prefer
 
 # Arguments
 - `ins`: number of input features after embedding (or raw features if `NoOpLayer`).
-- `outsize`: output size (`1` for MSE/MAE/Huber/LogLoss, `2` for GaussianMLE, `K` for MLogLoss).
-- `loss`: `MSE`, `MAE`, `Huber`, `LogLoss`, `MLogLoss`, or `GaussianMLE`.
+- `outsize`: output size (`2` for GaussianMLE, `K` for MLogLoss, `1` otherwise).
+- `loss`: training loss.
 """
 (cfg::ModernNCAConfig)(; ins, outsize, loss::LossType=MSE(), kwargs...) =
     _build_model(cfg, NoOpLayer(), ins, outsize, loss)
@@ -89,8 +89,8 @@ corpus rows share one encoder.
 - `cfg`: ModernNCA config.
 - `embedding`: feature-embedding layer.
 - `ins`: embedding output dimension (encoder input size).
-- `outsize`: output size (`1` for MSE/MAE/Huber/LogLoss, `2` for GaussianMLE, `K` for MLogLoss).
-- `loss`: `MSE`, `MAE`, `Huber`, `LogLoss`, `MLogLoss`, or `GaussianMLE`.
+- `outsize`: output size (`2` for GaussianMLE, `K` for MLogLoss, `1` otherwise).
+- `loss`: training loss.
 """
 Models.build_chain(cfg::ModernNCAConfig, embedding; ins, outsize, loss, kwargs...) =
     _build_model(cfg, embedding, ins, outsize, loss)
@@ -171,8 +171,8 @@ Feature matrix `(ins, N)` as `Float32` and encoded targets.
 - `df`: training data frame.
 - `features`: feature layout from `m.info[:features]`.
 - `target_name`: target column.
-- `loss`: `MSE`, `MAE`, `Huber`, `LogLoss`, `MLogLoss`, or `GaussianMLE`.
-- `scalers`: target mean/std for MSE/MAE/Huber/GaussianMLE, or `nothing`.
+- `loss`: training loss.
+- `scalers`: target mean/std for losses that scale the target, or `nothing`.
 """
 function build_corpus(df::AbstractDataFrame, features, target_name,
     loss::LossType, scalers)
@@ -183,8 +183,8 @@ end
 """
     _encode_targets(df, target_name, loss, scalers)
 
-MLogLoss: 1-based `UInt32` codes. LogLoss: `Float32` in `{0, 1}`.
-MSE/MAE/Huber/GaussianMLE: `Float32`, scaled.
+MLogLoss: 1-based `UInt32` codes. LogLoss: `Float32` in `{0, 1}`. Otherwise
+`Float32`, scaled when `scalers` is given.
 """
 _encode_targets(df, target_name, ::MLogLoss, _) =
     UInt32.(CategoricalArrays.levelcode.(df[!, target_name]))
@@ -197,7 +197,7 @@ function _encode_targets(df, target_name, ::LogLoss, _)
     return Float32.(CategoricalArrays.levelcode.(col) .- 1)
 end
 
-function _encode_targets(df, target_name, ::Union{MSE,MAE,Huber,GaussianMLE}, scalers)
+function _encode_targets(df, target_name, ::LossType, scalers)
     y = Float32.(df[!, target_name])
     isnothing(scalers) || (y .= (y .- scalers.mu) ./ scalers.sigma)
     return y

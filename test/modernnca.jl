@@ -55,7 +55,6 @@ end
     mse = NeuroTabModels.Losses.MSE()
     arch = NeuroTabModels.ModernNCAConfig(; d_embedding=8, n_blocks=0)
     @test_throws ArgumentError NeuroTabModels.ModernNCAConfig(; corpus_chunk_size=0)
-    @test_throws ArgumentError arch(; ins=4, outsize=1, loss=NeuroTabModels.Losses.Poisson())
     fitted = NeuroTabModels.Models.NeuroTabModel(mse, arch(; ins=4, outsize=1, loss=mse), Dict{Symbol,Any}())
     kw = (; feature_names=features, target_name=:y, loss=mse, scalers=nothing, batchsize=8, dev=identity, rng)
     for bad in ((; weight_name=:w), (; offset_name=:o), (; group_name=:g), (; backend=:enzyme),
@@ -71,6 +70,7 @@ end
     for (loss, outsize, make_y) in (
         (NeuroTabModels.Losses.MSE(), 1, n -> randn(rng, Float32, n)),
         (NeuroTabModels.Losses.GaussianMLE(), 2, n -> randn(rng, Float32, n)),
+        (NeuroTabModels.Losses.Poisson(), 1, n -> Float32.(rand(rng, 0:5, n))),
         (NeuroTabModels.Losses.LogLoss(), 1, n -> Float32.(rand(rng, 0:1, n))),
         (NeuroTabModels.Losses.MLogLoss(), 5, n -> UInt32.(rand(rng, 1:5, n))),
     ), distance in (:euclidean, :cosine)

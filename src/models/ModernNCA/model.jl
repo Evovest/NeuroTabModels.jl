@@ -37,8 +37,6 @@ function _backbone(cfg::ModernNCAConfig, ins::Int)
 end
 
 function _build_model(cfg, embedding, ins, outsize, loss)
-    loss isa Union{MSE,MAE,Huber,LogLoss,MLogLoss,GaussianMLE} ||
-        throw(ArgumentError("ModernNCA does not support $(nameof(typeof(loss)))"))
     metric = cfg.distance === :cosine ? Cosine() : Euclidean()
     return ModernNCAModel(embedding, _backbone(cfg, ins), cfg, metric, Int(outsize), loss)
 end
@@ -90,7 +88,7 @@ end
 Store targets per loss: a `(1, N)` row for regression/binary, class codes for
 multiclass (a `(K, N)` one-hot is only built per chunk).
 """
-_target_layout(::Union{MSE,MAE,Huber,LogLoss,GaussianMLE}, y) = reshape(y, 1, :)
+_target_layout(::Union{MSE,MAE,Huber,Pearson,Poisson,Tweedie,LogLoss,GaussianMLE}, y) = reshape(y, 1, :)
 _target_layout(::MLogLoss, y) = y
 
 """
@@ -98,7 +96,7 @@ _target_layout(::MLogLoss, y) = y
 
 `(outsize, num_keys)` target block for a key block `y` in loss layout.
 """
-_targets(::Union{MSE,MAE,Huber,LogLoss}, y, _) = y
+_targets(::Union{MSE,MAE,Huber,Pearson,Poisson,Tweedie,LogLoss}, y, _) = y
 _targets(::GaussianMLE, y, _) = vcat(y, y .^ 2)
 _targets(::MLogLoss, y, n::Int) =
     ((k, c) -> ifelse(k == c, 1.0f0, 0.0f0)).(
@@ -110,10 +108,12 @@ _targets(m::ModernNCAModel, y) = _targets(m.loss, y, m.outsize)
     _finalize(loss, p)
 
 Map the weighted target average to what each loss expects: a mean (MSE), a
-probability (LogLoss), a class distribution (MLogLoss), or a mean and log-scale
-(GaussianMLE, from the weighted mean and variance of the targets).
+log-mean (Poisson), a probability (LogLoss), a class distribution (MLogLoss), or
+a mean and log-scale (GaussianMLE, from the weighted mean and variance of the
+targets).
 """
-_finalize(::Union{MSE,MAE,Huber}, p) = p
+_finalize(::Union{MSE,MAE,Huber,Pearson}, p) = p
+_finalize(::Union{Poisson,Tweedie}, p) = log.(max.(p, 1.0f-7))
 _finalize(::LogLoss, p) = (p = clamp.(p, 1.0f-6, 1.0f0 - 1.0f-6); log.(p ./ (1.0f0 .- p)))
 _finalize(::MLogLoss, p) = log.(clamp.(p, 1.0f-7, Inf32))
 function _finalize(::GaussianMLE, p)
