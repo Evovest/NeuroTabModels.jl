@@ -252,3 +252,19 @@ end
         @test size(y) == (4, k, B)
     end
 end
+
+@testset "Architecture configs build from JSON-typed values" begin
+    # A config read from a JSON or YAML file reaches `arch_config` as the parser leaves it: String
+    # keys, Strings for Symbols, Int for whole-number floats, Vector{Any} for lists. Every
+    # architecture must build the same config from that as from Julia literals.
+    json(v::Symbol) = string(v)
+    json(v::AbstractFloat) = isinteger(v) ? Int(v) : Float64(v)
+    json(v::Union{Tuple,AbstractVector}) = Any[json.(v)...]
+    json(v) = v
+    for C in InteractiveUtils.subtypes(NeuroTabModels.Models.Architecture)
+        default = C()
+        d = Dict{String,Any}(string(f) => json(getfield(default, f)) for f in fieldnames(C))
+        @test NeuroTabRegressor(; arch_name=string(nameof(C)), arch_config=d).arch == default
+        @test NeuroTabClassifier(; arch_name=string(nameof(C)), arch_config=d).arch == default
+    end
+end

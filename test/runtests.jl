@@ -6,6 +6,7 @@ using DataFrames
 using Statistics: mean, std, cor
 using CategoricalArrays
 using Random
+using InteractiveUtils
 using MLJBase
 using MLJTestInterface
 using Enzyme
