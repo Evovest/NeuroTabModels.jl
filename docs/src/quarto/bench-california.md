@@ -18,7 +18,7 @@ stopping, and the test set is only used for the final scores.
 
 ``` julia
 data = load_benchmark(dataset)
-(; spec, dtrain, deval, dtest, feature_names, target_name) = data
+(; spec, dtrain, deval, dtest, feature_names, target_name, offset_name) = data
 (; task=spec.task, train=nrow(dtrain), eval=nrow(deval), test=nrow(dtest), features=length(feature_names))
 ```
 
@@ -36,6 +36,8 @@ archs = [
     "ResNet" => ResNetConfig(; hidden_size=64, stack_size=2),
     "NeuroTree" => NeuroTreeConfig(; k=8, depth=4, ntrees=32),
     "TabM" => TabMConfig(; k=8, d_block=128, n_blocks=2),
+    "MLPAttn" => MLPAttnConfig(; hidden_size=64, stack_size=2),
+    "NeuroTreeAttn" => NeuroTreeAttnConfig(; hidden_size=8, depth=4, ntrees=32),
 ]
 settings = (; nrounds=spec.nrounds, batchsize=spec.batchsize, early_stopping_rounds=20, device, backend)
 ```
@@ -51,11 +53,13 @@ info = run_info()
 for (name, arch) in archs
     config = learner(spec.task, arch; settings...)
     warmup = learner(spec.task, arch; settings..., nrounds=1)
-    NeuroTabModels.fit(warmup, dtrain; feature_names, target_name, deval, verbosity=0)
+    NeuroTabModels.fit(warmup, dtrain; feature_names, target_name, offset_name, deval, verbosity=0)
 
-    train_time = @elapsed m = NeuroTabModels.fit(config, dtrain; feature_names, target_name, deval, verbosity=0)
+    train_time = @elapsed m = NeuroTabModels.fit(config, dtrain; feature_names, target_name, offset_name, deval, verbosity=0)
     m(dtest)
     predict_time = @elapsed p = m(dtest)
+    # predictions leave the offset out; it is a log exposure, so it turns the predicted rates into counts
+    isnothing(offset_name) || (p = p .* exp.(dtest[!, offset_name]))
     models[name] = m
 
     metrics = vcat(
@@ -82,13 +86,15 @@ times in seconds.
 
 | **model** | **rmse** | **mae** | **best_iter** | **train_time** | **time_per_round** | **predict_time** |
 |---:|---:|---:|---:|---:|---:|---:|
-| MLP | 52614.7 | 37151.3 | 84.0 | 2.38659 | 0.022948 | 0.206756 |
-| ResNet | 52777.5 | 35632.1 | 25.0 | 3.66605 | 0.0814679 | 0.273297 |
-| NeuroTree | 51739.2 | 35288.3 | 193.0 | 5.42781 | 0.0271391 | 0.715881 |
-| TabM | 49108.5 | 33555.3 | 159.0 | 4.87542 | 0.027237 | 0.284845 |
+| MLP | 52167.1 | 35539.5 | 69.0 | 2.40607 | 0.0270345 | 0.218301 |
+| ResNet | 52287.4 | 35130.9 | 35.0 | 4.49558 | 0.0817377 | 0.277073 |
+| NeuroTree | 51407.4 | 34593.2 | 193.0 | 5.16442 | 0.0258221 | 0.349128 |
+| TabM | 49216.7 | 33015.1 | 159.0 | 3.34225 | 0.0186718 | 0.276473 |
+| MLPAttn | 53218.8 | 36041.0 | 29.0 | 5.82991 | 0.118978 | 0.882886 |
+| NeuroTreeAttn | 53283.7 | 36493.4 | 193.0 | 9.70847 | 0.0485424 | 0.724337 |
 
-Run on NeuroTabModels 0.5.0 (d547a0f), Julia 1.12.6, gpu, reactant,
-2026-10-18 17:14.
+Run on NeuroTabModels 0.6.0 (3095b8f), Julia 1.12.7, gpu, reactant,
+2026-12-14 02:15.
 
 ## Learning curves
 
