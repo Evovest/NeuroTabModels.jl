@@ -35,8 +35,8 @@ function _titanic()
 end
 
 function _higgs()
-    df = dropmissing(DataFrame(OpenML.load(23512)))
-    df.class = parse.(Float64, String.(df.class))
+    df = DataFrame(OpenML.load(42769))
+    df.target = parse.(Float64, String.(df.target))
     return df
 end
 
@@ -73,8 +73,8 @@ const DATASETS = Dict(
         load=() -> DataFrame(OpenML.load(44977)),
     ),
     "higgs" => (;
-        description="Higgs (OpenML 23512): signal vs background for 98k collision events.",
-        task=:binary, target="class", nrounds=100, batchsize=1024,
+        description="Higgs (OpenML 42769): signal vs background for 1M collision events, as in MLBenchmarks.jl.",
+        task=:binary, target="target", nrounds=100, batchsize=1024,
         load=_higgs,
     ),
     "fremtpl" => (;
@@ -116,10 +116,10 @@ function load_benchmark(name; seed=123)
 
     n = nrow(df)
     perm = randperm(Xoshiro(seed), n)
-    n_train, n_eval = round(Int, 0.7n), round(Int, 0.15n)
-    dtrain = df[perm[1:n_train], :]
-    deval = df[perm[(n_train + 1):(n_train + n_eval)], :]
-    dtest = df[perm[(n_train + n_eval + 1):end], :]
+    train_end, eval_end = floor(Int, 0.7n), floor(Int, 0.85n)
+    dtrain = df[perm[1:train_end], :]
+    deval = df[perm[(train_end + 1):eval_end], :]
+    dtest = df[perm[(eval_end + 1):end], :]
 
     for f in feature_names
         μ, σ = mean(dtrain[!, f]), std(dtrain[!, f])
