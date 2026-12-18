@@ -236,7 +236,7 @@ end
 
 function NeuroTabRegressor(; arch_name="NeuroTreeConfig", arch_config::AbstractDict=Dict(), kwargs...)
     arch_type = eval(Meta.parse(arch_name))
-    arch = arch_type(; arch_config...)
+    arch = arch_type(; (Symbol(k) => v for (k, v) in arch_config)...)
     return NeuroTabRegressor(arch; kwargs...)
 end
 
@@ -428,7 +428,7 @@ end
 
 function NeuroTabClassifier(; arch_name="NeuroTreeConfig", arch_config::AbstractDict=Dict(), kwargs...)
     arch_type = eval(Meta.parse(arch_name))
-    arch = arch_type(; arch_config...)
+    arch = arch_type(; (Symbol(k) => v for (k, v) in arch_config)...)
     return NeuroTabClassifier(arch; kwargs...)
 end
 
