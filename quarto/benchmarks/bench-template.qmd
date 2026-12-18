@@ -30,7 +30,7 @@ This report fits each architecture on the same data with the same settings, then
 
 ## Data
 
-The data is split 70/15/15 into train, eval and test sets. Features are standardised with the train mean and std. The eval set drives early stopping, and the test set is only used for the final scores.
+The data is split into train, eval and test sets. Features are standardised with the train mean and std. The eval set drives early stopping, and the test set is only used for the final scores.
 
 ```{julia}
 data = load_benchmark(dataset)

@@ -83,8 +83,8 @@ const DATASETS = Dict(
         load=_fremtpl,
     ),
     "year" => (;
-        description="YearPredictionMSD (OpenML 44027): release year of 515k songs from 90 audio features.",
-        task=:regression, target="year", nrounds=100, batchsize=2048,
+        description="YearPredictionMSD (OpenML 44027): release year of 515k songs from 90 audio features, with the last 51,630 songs as test set.",
+        task=:regression, target="year", nrounds=100, batchsize=2048, test_rows=51630,
         load=() -> DataFrame(OpenML.load(44027)),
     ),
     "nyc_taxi" => (;
@@ -102,8 +102,9 @@ const DATASETS = Dict(
 """
     load_benchmark(name; seed=123)
 
-Load dataset `name` and split it 70/15/15 into train, eval and test sets. Features are
-standardised with the train mean and std.
+Load dataset `name` and split it 70/15/15 into train, eval and test sets. A dataset with
+`test_rows` keeps its last rows as the test set and splits the rest into train and eval. Features
+are standardised with the train mean and std.
 """
 function load_benchmark(name; seed=123)
     spec = DATASETS[name]
@@ -115,11 +116,13 @@ function load_benchmark(name; seed=123)
     end
 
     n = nrow(df)
-    perm = randperm(Xoshiro(seed), n)
-    train_end, eval_end = floor(Int, 0.7n), floor(Int, 0.85n)
-    dtrain = df[perm[1:train_end], :]
-    deval = df[perm[(train_end + 1):eval_end], :]
-    dtest = df[perm[(eval_end + 1):end], :]
+    n_test = get(spec, :test_rows, n - floor(Int, 0.85n))
+    n_eval = floor(Int, 0.85n) - floor(Int, 0.7n)
+    # only the rows before a fixed test set are shuffled
+    idx = haskey(spec, :test_rows) ? vcat(randperm(Xoshiro(seed), n - n_test), (n - n_test + 1):n) : randperm(Xoshiro(seed), n)
+    dtrain = df[idx[1:(n - n_test - n_eval)], :]
+    deval = df[idx[(n - n_test - n_eval + 1):(n - n_test)], :]
+    dtest = df[idx[(n - n_test + 1):n], :]
 
     for f in feature_names
         μ, σ = mean(dtrain[!, f]), std(dtrain[!, f])
