@@ -3,6 +3,7 @@ module NeuroTabModelsZygoteExt
 using ChainRulesCore: ChainRulesCore, RuleConfig, HasReverseMode, NoTangent, ZeroTangent,
     rrule_via_ad, unthunk
 using Lux: AutoZygote
+using MLUtils: getobs, numobs
 using NeuroTabModels
 using NeuroTabModels.Models.ModernNCA: ModernNCAModel, Euclidean, Cosine, _attend_train, _encode,
     _scores, _temperature, _train_targets
@@ -49,8 +50,8 @@ function ChainRulesCore.rrule(cfg::RuleConfig{>:HasReverseMode}, ::typeof(_atten
         dzq = .+(_score_grads(m, zq, zq, d, dS)...)
 
         dps = ZeroTangent()
-        for k in 1:size(cand_x, 3)
-            cx = cand_x[:, :, k]
+        for k in 1:numobs(cand_x)
+            cx = getobs(cand_x, k)
             zc, enc_pb = rrule_via_ad(cfg, p_ -> first(_encode(m, cx, p_, sts[k])), ps)
             d, s = _scores(m, zq, zc)
             dS = exp.(s .- lse) .* (_train_targets(m, cand_y[:, k])' * dp .- D)
