@@ -104,16 +104,16 @@ end
     tweedie(m, x, y, w, offset; agg=mean)
 """
 function tweedie(m, x, y; agg=mean)
-    rho = eltype(x)(1.5)
     p = exp.(vec(m(x)))
+    rho = eltype(p)(1.5)
     y = vec(y)
     return agg(
         2 .* (y .^ (2 - rho) / (1 - rho) / (2 - rho) .- y .* p .^ (1 - rho) / (1 - rho) .+ p .^ (2 - rho) / (2 - rho))
     )
 end
 function tweedie(m, x, y, w; agg=mean)
-    rho = eltype(x)(1.5)
     p = exp.(m(x))
+    rho = eltype(p)(1.5)
     y = reshape(y, size(p))
     w = reshape(w, 1, :)
     return agg(
@@ -122,8 +122,8 @@ function tweedie(m, x, y, w; agg=mean)
     )
 end
 function tweedie(m, x, y, w, offset; agg=mean)
-    rho = eltype(x)(1.5)
     p = exp.(m(x) .+ _offset_2d(offset))
+    rho = eltype(p)(1.5)
     y = reshape(y, size(p))
     w = reshape(w, 1, :)
     return agg(
