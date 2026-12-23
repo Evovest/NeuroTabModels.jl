@@ -10,6 +10,7 @@ using Statistics: mean, std
 
 import ..Models: Architecture, owns_embedding
 import ...Embeddings: build_embedding_chain, _embed_affine_init, _missing_flag, _observed
+import ...Embeddings: _MissingTokens, _CategoricalEmbeddings
 
 """
     MaskTabConfig(; kwargs...)
@@ -154,12 +155,27 @@ struct MaskTabModel{M,T,N,E,H,S,R,G,SC,RC,L,Z} <: LuxCore.AbstractLuxContainerLa
     top_k::Int
 end
 
+_layers(m::MaskTabModel) = (;
+    m.embedding, m.tokens, m.norm, m.encoder, m.head, m.shared, m.routed, m.gate, m.shared_cat, m.routed_cat, m.levels,
+)
+
+# `[MASK]` and every `[MISS]` start from the same vector, so what the encoder learns from masked
+# values carries over to missing ones
+function LuxCore.initialparameters(rng::AbstractRNG, m::MaskTabModel)
+    ps = map(l -> LuxCore.initialparameters(rng, l), _layers(m))
+    _init_missing!(m.embedding, ps.embedding, ps.tokens.mask_token)
+    return ps
+end
+
+_init_missing!(l, ps, token) = nothing
+_init_missing!(l::Union{Chain,Parallel}, ps, token) =
+    foreach(k -> _init_missing!(l.layers[k], ps[k], token), keys(l.layers))
+_init_missing!(::_MissingTokens, ps, token) = ps.token .= token
+# a categorical feature's first row is its code 0
+_init_missing!(l::_CategoricalEmbeddings, ps, token) = ps.table.weight[:, l.offsets] .= token
+
 function LuxCore.initialstates(rng::AbstractRNG, m::MaskTabModel)
-    layers = (;
-        m.embedding, m.tokens, m.norm, m.encoder, m.head, m.shared, m.routed, m.gate, m.shared_cat, m.routed_cat,
-        m.levels,
-    )
-    children = map(l -> LuxCore.initialstates(rng, l), layers)
+    children = map(l -> LuxCore.initialstates(rng, l), _layers(m))
     return (;
         children...,
         m.target_scale,

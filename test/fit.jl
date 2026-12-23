@@ -353,6 +353,22 @@ end
     @test mo.info[:logger][:best_metric] ≈ mean(r) rtol = 1e-4
 end
 
+@testset "MaskTab - [MASK] and [MISS] start from the same vector" begin
+    E = NeuroTabModels.Models.Embeddings
+    embedding = E.EmbeddingLayer(;
+        num=E.LinearEmbeddings(; d_embedding=8, missing_token=true),
+        cat=E.CategoricalEmbeddings(; features=[:c1, :c2], d_embedding=8),
+    )
+    features = (num=[:x1, :x2], cat=[:c1 => ["a", "b"], :c2 => ["a", "b", "c"]])
+    x = (num=Float32[1 2 NaN; NaN 1 2], cat=Int32[1 2 0; 3 0 1])
+    m = NeuroTabModels.MaskTabConfig(; nheads=2)(; outsize=1, features, embedding, x_train=x)
+    ps, st = Lux.setup(Xoshiro(1), m)
+    e, _ = m.embedding((num=fill(NaN32, 2, 1), cat=zeros(Int32, 2, 1)), ps.embedding, st.embedding)
+    @test reshape(e, 8, 4) == repeat(ps.tokens.mask_token, 1, 4)
+    observed, _ = m.embedding((num=ones(Float32, 2, 1), cat=ones(Int32, 2, 1)), ps.embedding, st.embedding)
+    @test all(reshape(observed, 8, 4) .!= ps.tokens.mask_token)
+end
+
 @testset "Regression - MaskTab with missing values ($backend)" for backend in [:zygote, :enzyme, :reactant]
     Random.seed!(123)
     n = 1000
