@@ -12,7 +12,11 @@ benchmark_pages = [
 pages = [
     "Quick start" => "quick-start.md",
     "API" => ["Training" => "API.md", "Losses" => "losses.md"],
-    "Embeddings" => ["Design" => "quarto/embeddings-design.md", "API" => "embeddings.md"],
+    "Embeddings" => [
+        "Design" => "quarto/embeddings-design.md",
+        "API" => "embeddings.md",
+        "Missing values" => "quarto/missing-values.md",
+    ],
     "Models" => [
         "Interface" => "models/models.md",
         "MLP" => "models/mlp.md",
@@ -20,6 +24,7 @@ pages = [
         "NeuroTrees" => ["design" => "design.md", "API" => "models/neurotrees.md"],
         "TabM" => "models/tabM.md",
         "ModernNCA" => ["design" => "models/modernnca-design.md", "API" => "models/modernnca.md"],
+        "MaskTab" => "models/masktab.md",
     ],
     "Layers" => "models/layers.md",
     "Padding and masks" => "models/padding-mask.md",

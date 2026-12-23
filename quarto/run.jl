@@ -6,6 +6,7 @@
 # `![](stem_files/...)`, which DocumenterVitepress keeps as images.
 reports = [
     "embeddings-design.qmd",
+    "missing-values.qmd",
 ]
 build_dir = joinpath(@__DIR__, "build")
 dest = joinpath(@__DIR__, "..", "docs", "src", "quarto")

@@ -1,0 +1,88 @@
+---
+title: "Missing values"
+author: "Evovest"
+engine: julia
+format:
+  gfm:
+    variant: -raw_html
+---
+
+[MaskTab](https://arxiv.org/abs/2605.11408) embeds a missing value as a learned `[MISS]` token, and trains on reconstructing values it masks itself alongside the task. This page removes values from three key variables of the California housing data and compares three cases:
+
+1. **original**: the data without missing values
+2. **mean**: missing values replaced by the train mean of the observed values
+3. **token**: missing values kept as `NaN` and embedded as `[MISS]`
+
+## Setup
+
+```{julia}
+#| output: false
+using NeuroTabModels
+using NeuroTabModels.Models
+using NeuroTabModels.Models.Embeddings
+using CUDA, cuDNN, Zygote
+using DataFrames, PrettyTables, Random, Statistics
+include("benchmarks/benchmarks.jl")
+
+(; dtrain, deval, dtest, feature_names, target_name) = load_benchmark("california")
+```
+
+The data is split 70/15/15 into train, eval and test sets. In each set, 30% of the values of `medianIncome`, `latitude` and `longitude` are removed at random, independently per variable.
+
+```{julia}
+#| output: false
+cols = ["medianIncome", "latitude", "longitude"]
+rate = 0.3
+
+function remove_values(df, rng)
+    return transform(df, cols .=> (x -> ifelse.(rand(rng, length(x)) .< rate, NaN, x)) .=> cols)
+end
+function impute(df, means)
+    return transform(df, [c => (x -> ifelse.(isnan.(x), means[c], x)) => c for c in cols])
+end
+```
+
+## Training
+
+All cases use the same MaskTab model, so they differ only in how missing values are handled. Each is fit with five seeds, which set both the removed values and the model initialisation.
+
+```{julia}
+#| output: false
+function test_rmse(dtrain, deval, dtest; missing_token, seed)
+    config = NeuroTabRegressor(
+        MaskTabConfig();
+        embedding_config=EmbeddingLayer(; num=LinearEmbeddings(; activation=:identity, missing_token)),
+        loss=:mse, nrounds=200, early_stopping_rounds=20, batchsize=1024,
+        backend=:zygote, device=:gpu, seed,
+    )
+    m = NeuroTabModels.fit(config, dtrain; feature_names, target_name, deval, verbosity=0)
+    return sqrt(mean(abs2, m(dtest) .- dtest[!, target_name]))
+end
+
+rows = DataFrame()
+for seed in 1:5
+    rng = Xoshiro(seed)
+    original = (dtrain, deval, dtest)
+    removed = map(df -> remove_values(df, rng), original)
+    means = Dict(c => mean(filter(!isnan, removed[1][!, c])) for c in cols)
+    imputed = map(df -> impute(df, means), removed)
+    push!(rows, (;
+        seed,
+        original=test_rmse(original...; missing_token=false, seed),
+        mean=test_rmse(imputed...; missing_token=false, seed),
+        token=test_rmse(removed...; missing_token=true, seed),
+    ))
+end
+```
+
+## Results
+
+Test RMSE of the median house value, in dollars. Lower is better.
+
+```{julia}
+#| echo: false
+#| output: asis
+results = string.(round.(Int, rows))
+push!(results, ["average"; [string(round(Int, mean(rows[!, c]))) for c in names(rows)[2:end]]])
+println(pretty_table(String, results; backend=:markdown, column_labels=names(results)))
+```
