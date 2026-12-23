@@ -12,7 +12,11 @@ benchmark_pages = [
 pages = [
     "Quick start" => "quick-start.md",
     "API" => ["Training" => "API.md", "Losses" => "losses.md"],
-    "Embeddings" => ["Design" => "quarto/embeddings-design.md", "API" => "embeddings.md"],
+    "Embeddings" => [
+        "Design" => "quarto/embeddings-design.md",
+        "API" => "embeddings.md",
+        "Missing values" => "quarto/missing-values.md",
+    ],
     "Models" => [
         "Interface" => "models/models.md",
         "MLP" => "models/mlp.md",
