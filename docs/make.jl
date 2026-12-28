@@ -9,13 +9,17 @@ benchmark_pages = [
     startswith(f, "bench-") && endswith(f, ".md") && f != "bench-summary.md"
 ]
 
+# listed once `quarto/run.jl` has rendered it
+missing_values_page = isfile(joinpath(@__DIR__, "src", "quarto", "missing-values.md")) ?
+    ["Missing values" => "quarto/missing-values.md"] : []
+
 pages = [
     "Quick start" => "quick-start.md",
     "API" => ["Training" => "API.md", "Losses" => "losses.md"],
     "Embeddings" => [
         "Design" => "quarto/embeddings-design.md",
         "API" => "embeddings.md",
-        "Missing values" => "quarto/missing-values.md",
+        missing_values_page...,
     ],
     "Models" => [
         "Interface" => "models/models.md",
