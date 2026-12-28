@@ -1,0 +1,138 @@
+---
+title: "Missing values"
+author: "Evovest"
+engine: julia
+format:
+  gfm:
+    variant: -raw_html
+---
+
+Numerical embeddings take `missing_token=true` to embed a missing value as a learned `[MISS]` token. This page removes values from three key variables of the California housing data and compares three cases for each architecture:
+
+1. **original**: the data without missing values
+2. **mean**: missing values replaced by the train mean of the observed values
+3. **token**: missing values kept as `NaN` and embedded as `[MISS]`
+
+## Setup
+
+```{julia}
+#| output: false
+using NeuroTabModels
+using NeuroTabModels.Models
+using NeuroTabModels.Models.Embeddings
+using Reactant
+using CairoMakie, DataFrames, PrettyTables, Random, Statistics
+include("benchmarks/benchmarks.jl")
+
+(; dtrain, deval, dtest, feature_names, target_name) = load_benchmark("california")
+```
+
+The data is split 70/15/15 into train, eval and test sets. In each set, 30% of the values of `medianIncome`, `latitude` and `longitude` are removed at random, independently per variable.
+
+```{julia}
+#| output: false
+cols = ["medianIncome", "latitude", "longitude"]
+rate = 0.3
+
+function remove_values(df, rng)
+    return transform(df, cols .=> (x -> ifelse.(rand(rng, length(x)) .< rate, NaN, x)) .=> cols)
+end
+function impute(df, means)
+    return transform(df, [c => (x -> ifelse.(isnan.(x), means[c], x)) => c for c in cols])
+end
+```
+
+## Training
+
+The architectures are set up as in the [benchmarks](bench-summary.md) and embed the features with `LinearEmbeddings`. For each one, the mean and token cases differ only in how missing values are handled.
+
+```{julia}
+#| output: false
+archs = [
+    "MLP" => MLPConfig(; hidden_size=64, stack_size=2),
+    "NeuroTree" => NeuroTreeConfig(; k=8, depth=4, ntrees=32),
+    "TabM" => TabMConfig(; k=8, d_block=128, n_blocks=2),
+    "MLPAttn" => MLPAttnConfig(; hidden_size=64, stack_size=2),
+    "NeuroTreeAttn" => NeuroTreeAttnConfig(; hidden_size=8, depth=4, ntrees=32),
+]
+
+function fit_model(arch, data; missing_token, lr, seed)
+    config = NeuroTabRegressor(
+        arch;
+        embedding_config=EmbeddingLayer(; num=LinearEmbeddings(; d_embedding=16, activation=:identity, missing_token)),
+        loss=:mse, lr, nrounds=200, early_stopping_rounds=20, batchsize=1024,
+        backend=:reactant, device=:gpu, seed,
+    )
+    return NeuroTabModels.fit(config, data.dtrain; feature_names, target_name, data.deval, verbosity=0)
+end
+
+function case_data(case, seed)
+    original = (; dtrain, deval, dtest)
+    case == "original" && return original
+    rng = Xoshiro(seed)
+    removed = map(df -> remove_values(df, rng), original)
+    case == "token" && return removed
+    means = Dict(c => mean(filter(!isnan, removed.dtrain[!, c])) for c in cols)
+    return map(df -> impute(df, means), removed)
+end
+```
+
+Each architecture picks its learning rate separately for each case, as the one with the best eval score on the first seed. It is then fit with five seeds, which set both the removed values and the model initialisation.
+
+```{julia}
+#| output: false
+lrs = [0.001, 0.003, 0.01, 0.03]
+cases = ["original", "mean", "token"]
+rows = DataFrame()
+for (model, arch) in archs, case in cases
+    missing_token = case == "token"
+    data = case_data(case, 1)
+    lr = argmin(lr -> fit_model(arch, data; missing_token, lr, seed=1).info[:logger][:best_metric], lrs)
+    for seed in 1:5
+        data = case_data(case, seed)
+        m = fit_model(arch, data; missing_token, lr, seed)
+        push!(rows, (; model, case, lr, seed, rmse=sqrt(mean(abs2, m(data.dtest) .- data.dtest[!, target_name]))))
+    end
+end
+```
+
+## Results
+
+Test RMSE of the median house value, in dollars, averaged over the seeds. Lower is better. Bars go from the best to the worst seed.
+
+```{julia}
+#| echo: false
+results = combine(groupby(rows, [:model, :case, :lr]), :rmse => mean => :rmse, :rmse => minimum => :low, :rmse => maximum => :high)
+fig = Figure(; size=(720, 420))
+ax = Axis(fig[1, 1]; xticks=(eachindex(archs), first.(archs)), ylabel="test RMSE (thousand \$)", xgridvisible=false)
+for (case, color, shift) in zip(cases, ["#257de0", "#f47230", "#00b894"], (-0.15, 0, 0.15))
+    d = results[results.case .== case, :]
+    x = eachindex(archs) .+ shift
+    rangebars!(ax, x, d.low ./ 1000, d.high ./ 1000; color, linewidth=2, whiskerwidth=8)
+    scatter!(ax, x, d.rmse ./ 1000; color, markersize=12, label=case)
+end
+Legend(fig[2, 1], ax; orientation=:horizontal, framevisible=false)
+fig
+```
+
+`token_gain` is how much lower the RMSE is with the token than with the mean.
+
+```{julia}
+#| echo: false
+#| output: asis
+wide = unstack(results, :model, :case, :rmse)
+wide.token_gain = string.(round.(100 .* (wide.mean .- wide.token) ./ wide.mean; digits=1), "%")
+for c in cases
+    wide[!, c] = round.(Int, wide[!, c])
+end
+println(pretty_table(String, wide; backend=:markdown, column_labels=names(wide)))
+```
+
+The learning rates chosen:
+
+```{julia}
+#| echo: false
+#| output: asis
+chosen = unstack(results, :model, :case, :lr)
+println(pretty_table(String, chosen; backend=:markdown, column_labels=names(chosen)))
+```
