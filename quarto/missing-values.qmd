@@ -20,7 +20,7 @@ Numerical embeddings take `missing_token=true` to embed a missing value as a lea
 using NeuroTabModels
 using NeuroTabModels.Models
 using NeuroTabModels.Models.Embeddings
-using CUDA, cuDNN, Zygote
+using Reactant
 using CairoMakie, DataFrames, PrettyTables, Random, Statistics
 include("benchmarks/benchmarks.jl")
 
@@ -61,7 +61,7 @@ function fit_model(arch, data; missing_token, lr, seed)
         arch;
         embedding_config=EmbeddingLayer(; num=LinearEmbeddings(; d_embedding=16, activation=:identity, missing_token)),
         loss=:mse, lr, nrounds=200, early_stopping_rounds=20, batchsize=1024,
-        backend=:zygote, device=:gpu, seed,
+        backend=:reactant, device=:gpu, seed,
     )
     return NeuroTabModels.fit(config, data.dtrain; feature_names, target_name, data.deval, verbosity=0)
 end
