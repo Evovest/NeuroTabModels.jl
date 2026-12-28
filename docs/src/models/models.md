@@ -54,8 +54,8 @@ Configs can also be specified from a dictionary (`arch_name` / `arch_config`)
 on the learner constructor; see [`NeuroTabRegressor`](@ref).
 
 Available configs, with their hyperparameters, are on the pages for
-[MLP](@ref), [ResNet](@ref), [NeuroTrees](@ref), [TabM](@ref), and
-[ModernNCA](@ref). Those families include attention and mixture-of-experts
+[MLP](@ref), [ResNet](@ref), [NeuroTrees](@ref), [TabM](@ref),
+[ModernNCA](@ref), and [MaskTab](@ref). Those families include attention and mixture-of-experts
 variants (`MLPAttnConfig`, `NeuroTreeAttnConfig`, `MOETreeConfig`).
 
 ## Embeddings and composition
@@ -63,6 +63,8 @@ variants (`MLPAttnConfig`, `NeuroTreeAttnConfig`, `MOETreeConfig`).
 A config builds the **backbone** only. Numerical and temporal embeddings are a
 separate Lux chain; see [Embeddings](@ref). Training composes embeddings in
 front of the backbone (`Chain(embed, backbone)` in the usual case).
+An architecture for which [`owns_embedding`](@ref NeuroTabModels.Models.owns_embedding)
+is true, such as MaskTab, builds and runs the embedding itself.
 
 Shared building blocks used inside backbones and embeddings are on
 [Layers](@ref). Grouped loaders and attention models that need a padding mask
@@ -75,6 +77,7 @@ composition used instead of `Chain` when the backbone must see that mask.
 ```@docs
 NeuroTabModels.Models.Architecture
 NeuroTabModels.Models.uses_batch_mask
+NeuroTabModels.Models.owns_embedding
 NeuroTabModels.Models.MaskedModel
 ```
 

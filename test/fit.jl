@@ -352,3 +352,49 @@ end
     r = [cor(po[g] .+ d.off[g], Float64.(d.y[g])) for g in groups]
     @test mo.info[:logger][:best_metric] ≈ mean(r) rtol = 1e-4
 end
+
+@testset "MaskTab - [MASK] and [MISS] start from the same vector" begin
+    E = NeuroTabModels.Models.Embeddings
+    embedding = E.EmbeddingLayer(;
+        num=E.LinearEmbeddings(; d_embedding=8, missing_token=true),
+        cat=E.CategoricalEmbeddings(; features=[:c1, :c2], d_embedding=8),
+    )
+    features = (num=[:x1, :x2], cat=[:c1 => ["a", "b"], :c2 => ["a", "b", "c"]])
+    x = (num=Float32[1 2 NaN; NaN 1 2], cat=Int32[1 2 0; 3 0 1])
+    m = NeuroTabModels.MaskTabConfig(; nheads=2)(; outsize=1, features, embedding, x_train=x)
+    ps, st = Lux.setup(Xoshiro(1), m)
+    e, _ = m.embedding((num=fill(NaN32, 2, 1), cat=zeros(Int32, 2, 1)), ps.embedding, st.embedding)
+    @test reshape(e, 8, 4) == repeat(ps.tokens.mask_token, 1, 4)
+    observed, _ = m.embedding((num=ones(Float32, 2, 1), cat=ones(Int32, 2, 1)), ps.embedding, st.embedding)
+    @test all(reshape(observed, 8, 4) .!= ps.tokens.mask_token)
+end
+
+@testset "Regression - MaskTab with missing values ($backend)" for backend in [:zygote, :enzyme, :reactant]
+    Random.seed!(123)
+    n = 1000
+    x1, x2 = randn(Float32, n), randn(Float32, n)
+    store = rand(["a", "b", "c"], n)
+    miss_x2, miss_store = rand(n) .< 0.3, rand(n) .< 0.3
+    # missingness itself shifts the target, so the [MISS] tokens have to carry it through the encoder
+    y = x1 .+ x2 .+ 2 .* (store .== "b") .+ 2 .* miss_x2 .+ 2 .* miss_store .+ 0.1f0 .* randn(Float32, n)
+    df = DataFrame(; x1, x2=allowmissing(x2), store=categorical(allowmissing(store)), y)
+    df[miss_x2, :x2] .= missing
+    df[miss_store, :store] .= missing
+    dtrain, deval = df[1:800, :], df[801:end, :]
+
+    arch = NeuroTabModels.MaskTabConfig(; nheads=2, stack_size=1)
+    E = NeuroTabModels.Models.Embeddings
+    num = E.LinearEmbeddings(; d_embedding=16, activation=:identity, missing_token=true)
+    learner = NeuroTabRegressor(
+        arch; nrounds=40, batchsize=128, early_stopping_rounds=5, lr=3e-3, embedding_config=E.EmbeddingLayer(; num),
+        backend, device=:cpu,
+    )
+    m = NeuroTabModels.fit(learner, dtrain; target_name=:y, feature_names=[:x1, :x2, :store], deval)
+
+    p = m(deval)
+    em = ismissing.(deval.x2) .| ismissing.(deval.store)
+    # x1 alone leaves var(x2) + var(store effect) ≈ 1.9
+    @test mean((p[.!em] .- deval.y[.!em]) .^ 2) < 0.5
+    # the missing value itself costs ≈ 1 even for a perfect model; missing the +2 shift adds ≈ 4
+    @test mean((p[em] .- deval.y[em]) .^ 2) < 2.5
+end

@@ -112,11 +112,15 @@ function init(
     ) |> dev
 
     # Build chain: optional embeddings + architecture backbone
-    needs_x = Models.Embeddings.needs_x_train(embed_config)
+    needs_x = Models.Embeddings.needs_x_train(embed_config) || owns_embedding(config.arch)
     x_train = needs_x ? feature_matrix(df, features) : nothing
-    embed_chain = Models.Embeddings.build_embedding_chain(embed_config, features; x_train)
-    ins = Models.Embeddings.embedding_width(embed_chain, feature_matrix(first(df, 1), features), default_rng())
-    chain = Models.build_chain(config.arch, embed_chain; ins, outsize, loss)
+    chain = if owns_embedding(config.arch)
+        Chain(NoOpLayer(), config.arch(; outsize, features, embedding=embed_config, x_train))
+    else
+        embed_chain = Models.Embeddings.build_embedding_chain(embed_config, features; x_train)
+        ins = Models.Embeddings.embedding_width(embed_chain, feature_matrix(first(df, 1), features), default_rng())
+        Models.build_chain(config.arch, embed_chain; ins, outsize, loss)
+    end
 
     info = Dict(
         :nrounds => 0,
