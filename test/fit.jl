@@ -316,6 +316,34 @@ end
     end
 end
 
+@testset "Tweedie metric on grouped, categorical and ModernNCA inputs" begin
+    Random.seed!(123)
+    df = DataFrame(randn(Float32, 64, 2), :auto)
+    df.c = categorical(rand(["a", "b"], 64))
+    df.y = exp.(df.x1)
+    df.grp = repeat(1:8, inner=8)
+    fit_tw(arch, feature_names; kwargs...) = NeuroTabModels.fit(
+        NeuroTabRegressor(arch; loss=:tweedie, nrounds=2, batchsize=32, device=:cpu, backend=:zygote), df;
+        target_name="y", feature_names, deval=df, kwargs...)
+    scores(m) = m.info[:logger][:metrics][:metric]
+
+    # a NamedTuple with one slot per embedding kind
+    m = fit_tw(NeuroTabModels.MLPConfig(; hidden_size=16), ["x1", "x2", "c"])
+    p, y = m(df), df.y
+    @test last(scores(m)) ≈ mean(@. 4 * (y / sqrt(p) + sqrt(p) - 2 * sqrt(y))) rtol = 1e-4
+
+    # `(features, mask)`
+    for arch in (
+        NeuroTabModels.MLPAttnConfig(; hidden_size=16, nheads=2, stack_size=1),
+        NeuroTabModels.NeuroTreeAttnConfig(; hidden_size=16, nheads=2, depth=2, ntrees=4),
+    )
+        @test all(isfinite, scores(fit_tw(arch, ["x1", "x2"]; group_name="grp")))
+    end
+
+    # a batch with its candidates
+    @test all(isfinite, scores(fit_tw(NeuroTabModels.ModernNCAConfig(; d_embedding=8, n_blocks=0), ["x1", "x2"])))
+end
+
 @testset "Weights and offsets reach the fit" begin
     # Odd rows follow y = 2 x1 and even rows y = -x1, so weighting odd rows 9 to 1
     # gives a least-squares slope of 1.7 against 0.5 unweighted.
