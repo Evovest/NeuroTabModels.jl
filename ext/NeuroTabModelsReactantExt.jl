@@ -54,6 +54,16 @@ end
 _single_train_step!(::Val{:reactant}, ad_backend, lux_loss, d, ts) =
     Training.single_train_step!(ad_backend, lux_loss, d, ts; return_gradients=Val(false))
 
-NeuroTabModels.Models.compile_fn(::Val{:reactant}, f, args...) = @compile f(args...)
+# Compiled for the shape of `args`, which end with `ps, st`; a short last eval batch gets its own compile, kept for later rounds.
+function NeuroTabModels.Models.compile_fn(::Val{:reactant}, f, args...)
+    compiled = @compile f(args...)
+    data0 = args[1:end-2]
+    short = Ref{Any}(nothing)
+    return function (xs...)
+        _same_shape(xs[1:end-2], data0) && return compiled(xs...)
+        isnothing(short[]) && (short[] = @compile f(xs...))
+        return short[](xs...)
+    end
+end
 
 end
