@@ -47,11 +47,15 @@ _temperature(m::ModernNCAModel) = max(m.cfg.temperature, m.cfg.eps)
 
 # Chunk-major: `(rows, N)` becomes `(rows, chunk, N ÷ chunk)` plus a `(rows, N mod chunk)`
 # tail, so chunk loops index with one scalar and trace to a `stablehlo.while` under Reactant.
-function _stack(x::AbstractMatrix, chunk::Int)
-    n = fld(size(x, 2), chunk) * chunk
-    return reshape(x[:, 1:n], size(x, 1), chunk, :), x[:, (n + 1):end]
+# A NamedTuple input, as given with temporal or categorical columns, is laid out slot by slot.
+function _stack(x, chunk::Int)
+    n = fld(numobs(x), chunk) * chunk
+    return _chunked(getobs(x, 1:n), chunk), getobs(x, (n + 1):numobs(x))
 end
 _stack(y::AbstractVector, chunk::Int) = _stack(reshape(y, 1, :), chunk)
+
+_chunked(x::AbstractMatrix, chunk::Int) = reshape(x, size(x, 1), chunk, :)
+_chunked(x::NamedTuple, chunk::Int) = map(v -> _chunked(v, chunk), x)
 
 """
     _pairwise_dist(metric, q, k, ϵ) -> Matrix
@@ -186,13 +190,14 @@ Encode chunk-major `x` chunk by chunk into `(d_embedding, chunk, k)` plus the ta
 """
 function _encode_all(m::ModernNCAModel, (x3, xt), ps, st)
     d = m.cfg.d_embedding
-    z3 = similar(x3, d, size(x3, 2), size(x3, 3))
-    if size(x3, 3) > 0
-        @trace track_numbers = false for k in 1:size(x3, 3)
-            z3[:, :, k] = first(_encode(m, x3[:, :, k], ps, st))
+    v = x3 isa NamedTuple ? first(x3) : x3
+    z3 = similar(v, Float32, d, size(v, 2), size(v, 3))
+    if size(z3, 3) > 0
+        @trace track_numbers = false for k in 1:size(z3, 3)
+            z3[:, :, k] = first(_encode(m, getobs(x3, k), ps, st))
         end
     end
-    zt = size(xt, 2) == 0 ? similar(xt, d, 0) : first(_encode(m, xt, ps, st))
+    zt = numobs(xt) == 0 ? similar(z3, d, 0) : first(_encode(m, xt, ps, st))
     return z3, zt
 end
 
@@ -261,11 +266,11 @@ captured before each chunk, which the rrule needs to recompute chunks exactly.
 function _attend_train(m::ModernNCAModel, zq, yq, cand_x, cand_y, ps, st; sts=nothing)
     acc = _softmax_acc(zq, m.outsize)
     acc = _softmax_fold(acc, _scores(m, zq, zq; mask_self=true)[2], _train_targets(m, yq))
-    nfull = size(cand_x, 3)
+    nfull = numobs(cand_x)
     if nfull > 0
         @trace track_numbers = false checkpointing = Periodic(nfull) for k in 1:nfull
             sts === nothing || push!(sts, st)
-            zc, st = _encode(m, cand_x[:, :, k], ps, st)
+            zc, st = _encode(m, getobs(cand_x, k), ps, st)
             acc = _softmax_fold(acc, last(_scores(m, zq, zc)), _train_targets(m, cand_y[:, k]))
         end
     end

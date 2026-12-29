@@ -11,6 +11,7 @@ using Lux
 using Lux: Functors
 using ReactantCore: @trace, Periodic
 using LuxCore
+using MLUtils: getobs, numobs
 using NNlib: relu
 using Random: randperm, AbstractRNG
 using StatsBase: sample
@@ -102,10 +103,11 @@ Models.build_chain(cfg::ModernNCAConfig, embedding; ins, outsize, loss, kwargs..
 Training iterator yielding `((x, cand_x, cand_y, y), y)`. Query rows follow a
 shuffled epoch permutation; `n_cand` candidates are resampled every step from
 the complement of the query batch and delivered chunk-major: `cand_x`
-`(ins, chunk, n_cand ÷ chunk)`, `cand_y` `(chunk, n_cand ÷ chunk)`.
+`(ins, chunk, n_cand ÷ chunk)`, `cand_y` `(chunk, n_cand ÷ chunk)`. With temporal
+or categorical columns `x` and `cand_x` are NamedTuples with one such array per slot.
 
 # Arguments
-- `full_x`: feature matrix `(ins, N)`.
+- `full_x`: model input from `feature_matrix`, a `(ins, N)` matrix or a NamedTuple of them.
 - `full_y`: encoded targets of length `N`.
 - `batchsize`: query rows per step.
 - `n_cand`: candidate rows sampled from the batch complement; a multiple of `chunk`.
@@ -125,12 +127,9 @@ struct ModernNCALoader{X,Y,R<:AbstractRNG,DC,DB}
     batch_dev::DB
 end
 
-function _gather(l::ModernNCALoader, idx)
-    idx = l.corpus_dev(idx)
-    return l.full_x[:, idx], l.full_y[idx]
-end
+_gather(l::ModernNCALoader, idx) = getobs((l.full_x, l.full_y), l.corpus_dev(idx))
 
-Base.length(l::ModernNCALoader) = fld(size(l.full_x, 2), l.batchsize)
+Base.length(l::ModernNCALoader) = fld(numobs(l.full_x), l.batchsize)
 
 """
     Base.iterate(l::ModernNCALoader, state=nothing)
@@ -144,7 +143,7 @@ materialised.
 - `state`: `(perm, start)` after the first call; `nothing` starts a new epoch.
 """
 function Base.iterate(l::ModernNCALoader, state=nothing)
-    n = size(l.full_x, 2)
+    n = numobs(l.full_x)
     perm, start = state === nothing ? (randperm(l.rng, n), 1) : state
     stop = start + l.batchsize - 1
     stop > n && return nothing
@@ -155,10 +154,9 @@ function Base.iterate(l::ModernNCALoader, state=nothing)
         js = sample(l.rng, 1:(n - l.batchsize), l.n_cand; replace=false)
         cand_x, cand_y = _gather(l, perm[@. ifelse(js < start, js, js + l.batchsize)])
     else
-        cand_x, cand_y = similar(l.full_x, size(l.full_x, 1), 0), similar(l.full_y, 0)
+        cand_x, cand_y = getobs((l.full_x, l.full_y), 1:0)
     end
-    k = l.n_cand ÷ l.chunk
-    cand_x, cand_y = reshape(cand_x, size(cand_x, 1), l.chunk, k), reshape(cand_y, l.chunk, k)
+    cand_x, cand_y = _chunked(cand_x, l.chunk), reshape(cand_y, l.chunk, :)
     x, cand_x, cand_y, y = l.batch_dev((x, cand_x, cand_y, y))
     return ((x, cand_x, cand_y, y), y), (perm, stop + 1)
 end
@@ -166,7 +164,7 @@ end
 """
     build_corpus(df, features, target_name, loss, scalers) -> (full_x, full_y)
 
-Feature matrix `(ins, N)` as `Float32` and encoded targets.
+Model input of the training rows, as given by `feature_matrix`, and encoded targets.
 
 # Arguments
 - `df`: training data frame.
@@ -236,7 +234,7 @@ function Models.train_dataloader(cfg::ModernNCAConfig, m::NeuroTabModel, ::Any, 
     target_name isa Symbol || throw(ArgumentError("ModernNCA does not support multiple targets"))
     cx, cy = build_corpus(df, m.info[:features], target_name, loss, scalers)
     m.info[:nca_ref] = (cx=cx, cy=cy)
-    n = size(cx, 2)
+    n = numobs(cx)
     batchsize = min(batchsize, n)
     pool = n - batchsize
     n_cand = pool == 0 ? 0 :

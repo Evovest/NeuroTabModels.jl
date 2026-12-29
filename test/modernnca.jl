@@ -72,6 +72,38 @@ end
     end
 end
 
+@testset "ModernNCA with temporal and categorical columns" begin
+    rng = Xoshiro(123)
+    df = DataFrame(; x=randn(rng, Float32, 40), t=Float32.(1:40), c=categorical(rand(rng, ["a", "b", "c"], 40)))
+    df.y = df.x .+ Float32.(levelcode.(df.c))
+    dtrain, deval = df[1:32, :], df[33:end, :]
+    arch = NeuroTabModels.ModernNCAConfig(; d_embedding=8, n_blocks=1, d_block=8, dropout=0.0, corpus_chunk_size=7)
+
+    for backend in (:zygote, :reactant), features in ([:x, :t, :c], [:c])
+        embedding_config = :t in features ?
+            NeuroTabModels.EmbeddingLayer(; temp=NeuroTabModels.TemporalEmbeddings(; feature=:t)) : nothing
+        learner = NeuroTabRegressor(arch;
+            embedding_config, nrounds=5, batchsize=16, lr=1e-2, scale_target=false, backend, device=:cpu)
+        model = NeuroTabModels.fit(learner, dtrain; feature_names=features, target_name=:y, deval, verbosity=0)
+        prediction = Array(model(deval))
+        @test sum(abs2, prediction .- deval.y) / nrow(deval) ≈ model.info[:logger][:best_metric] rtol=1f-4
+
+        # the chunked encoding of the corpus matches encoding its rows in one batch
+        ps, st = model.info[:ps], model.info[:st]
+        x = model.info[:nca_ref].cx
+        z3, zt = modernnca._encode_all(model.chain, modernnca._stack(x, 7), ps, st)
+        @test hcat(reshape(z3, 8, :), zt) ≈ first(modernnca._encode(model.chain, x, ps, st)) rtol=1f-4
+    end
+
+    # Every slot of a query or candidate comes from the row its target comes from.
+    rows = reshape(1:20, 1, :)
+    loader = modernnca.ModernNCALoader(
+        (num=Float32.(rows), cat=Int32.(rows)), Float32.(1:20), 4, 10, 5, rng, identity, identity)
+    (x, cand_x, cand_y, y), _ = first(loader)
+    @test vec(x.num) == vec(x.cat) == y
+    @test vec(cand_x.num) == vec(cand_x.cat) == vec(cand_y)
+end
+
 @testset "ModernNCA chunked equivalence" begin
     rng = Xoshiro(42)
 
