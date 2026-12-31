@@ -332,7 +332,8 @@ function _recon_loss(m::MaskTabModel, hidden, x, masked, ps, st)
     gates = _topk(softmax(scores; dims=1), m.top_k)
     num, codes = _split(x)
     err = _join(_num_recon(m, hidden, gates, num, ps, st), _cat_recon(m, hidden, gates, codes, ps, st))
-    return sum(masked .* err; dims=(1, 2, 3)) ./ size(err, 3)
+    # averaged over masked cells, so its size doesn't grow with the number of features
+    return sum(masked .* err; dims=(1, 2, 3)) ./ max.(sum(masked; dims=(1, 2, 3)), one(eltype(masked)))
 end
 
 (m::MaskTabModel)(x, ps, st) = _forward(m, x, ps, st, st.training)
