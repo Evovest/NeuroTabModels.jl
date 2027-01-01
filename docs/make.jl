@@ -9,10 +9,18 @@ benchmark_pages = [
     startswith(f, "bench-") && endswith(f, ".md") && f != "bench-summary.md"
 ]
 
+# listed once `quarto/run.jl` has rendered it
+missing_values_page = isfile(joinpath(@__DIR__, "src", "quarto", "missing-values.md")) ?
+    ["Missing values" => "quarto/missing-values.md"] : []
+
 pages = [
     "Quick start" => "quick-start.md",
     "API" => ["Training" => "API.md", "Losses" => "losses.md"],
-    "Embeddings" => ["Design" => "quarto/embeddings-design.md", "API" => "embeddings.md"],
+    "Embeddings" => [
+        "Design" => "quarto/embeddings-design.md",
+        "API" => "embeddings.md",
+        missing_values_page...,
+    ],
     "Models" => [
         "Interface" => "models/models.md",
         "MLP" => "models/mlp.md",
@@ -20,6 +28,7 @@ pages = [
         "NeuroTrees" => ["design" => "design.md", "API" => "models/neurotrees.md"],
         "TabM" => "models/tabM.md",
         "ModernNCA" => ["design" => "models/modernnca-design.md", "API" => "models/modernnca.md"],
+        "MaskTab" => "models/masktab.md",
     ],
     "Layers" => "models/layers.md",
     "Padding and masks" => "models/padding-mask.md",
