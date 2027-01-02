@@ -94,7 +94,10 @@ _apply_offset(pred, ::Nothing) = pred
 _apply_offset(pred, offset) = pred .+ _reshape_3d(offset)
 
 _reduce(loss) = mean(loss)
-_reduce(loss, w) = sum(mean(loss; dims=(1, 2)) .* w) / sum(w)
+_reduce(loss, w) = sum(mean(loss; dims=(1, 2)) .* w) / _weight_sum(w)
+
+# Floored so a batch where every weight is zero gives a zero loss and gradient instead of NaN.
+_weight_sum(w) = max(sum(w), eltype(w)(1e-14))
 
 _aggregate(loss, pred, y, ::Nothing) = _reduce(_pointwise(loss, pred, y))
 _aggregate(loss, pred, y, w) = _reduce(_pointwise(loss, pred, y), _reshape_3d(w))
@@ -144,7 +147,7 @@ end
 function _pearson_mean(p, y, w)
     p, y = reshape(p, size(p, 1), :), reshape(y, size(y, 1), :)
     # normalised first so a single row has an exact zero gradient; mat-vec as broadcast sums are slow
-    w = vec(w) ./ sum(w)
+    w = vec(w) ./ _weight_sum(w)
     dp = p .- p * w
     dy = y .- y * w
     cov = (dp .* dy) * w

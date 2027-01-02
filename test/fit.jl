@@ -380,3 +380,23 @@ end
     r = [cor(po[g] .+ d.off[g], Float64.(d.y[g])) for g in groups]
     @test mo.info[:logger][:best_metric] ≈ mean(r) rtol = 1e-4
 end
+
+@testset "A batch of zero weights leaves the fit finite ($loss, $backend)" for loss in (:mse, :pearson),
+    backend in (:zygote, :reactant)
+
+    rng = Xoshiro(1)
+    d = DataFrame(randn(rng, Float32, 64, 2), [:x1, :x2])
+    d.y = d.x1 .+ 0.1f0 .* randn(rng, Float32, 64)
+    d.w = Float32.(1:64 .<= 8)
+    # 8 weighted rows over 16 batches of 4, so some batches have no weight at all
+    learner = NeuroTabRegressor(NeuroTabModels.NeuroTreeConfig(; depth=3);
+        loss, nrounds=3, batchsize=4, backend, device=:cpu)
+    m = NeuroTabModels.fit(learner, d; target_name=:y, feature_names=[:x1, :x2], weight_name=:w, deval=d, verbosity=0)
+    @test all(isfinite, m.info[:logger][:metrics].metric)
+    for bad in (NaN32, Inf32, -1.0f0)
+        db = copy(d)
+        db.w[1] = bad
+        @test_throws "non-negative and finite" NeuroTabModels.fit(
+            learner, db; target_name=:y, feature_names=[:x1, :x2], weight_name=:w, verbosity=0)
+    end
+end
