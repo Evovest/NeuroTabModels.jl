@@ -27,6 +27,13 @@ end
 _pad(x::AbstractMatrix, n) = hcat(x, zeros(eltype(x), size(x, 1), n - size(x, 2)))
 _pad(x::NamedTuple, n) = map(m -> _pad(m, n), x)
 
+function _check_weights(col, weight_name, scope="")
+    w = Float32.(col)
+    all(v -> isfinite(v) && v >= 0, w) && sum(w) > 0 ||
+        error("Weights in `$weight_name` must be non-negative and finite, with a positive sum$scope.")
+    return w
+end
+
 """
     ContainerTrain
 """
@@ -93,7 +100,7 @@ function get_df_loader_train(
 
     # batches carrying an offset are laid out as (x, y, w, offset), so unit weights stand in when none are given
     w = if !isnothing(weight_name)
-        Float32.(df[!, weight_name])
+        _check_weights(df[!, weight_name], weight_name)
     elseif !isnothing(offset_name)
         ones(Float32, size(y, 2))
     else
@@ -177,10 +184,7 @@ function get_df_loader_train(
             w[i][1, 1, 1:nrow(df)] .= 1.0
         else
             # each step is normalised by its group's weight sum
-            wi = Float32.(df[!, weight_name])
-            all(v -> isfinite(v) && v >= 0, wi) && sum(wi) > 0 ||
-                error("Weights in `$weight_name` must be non-negative and finite, with a positive sum per group.")
-            w[i][1, 1, 1:nrow(df)] .= wi
+            w[i][1, 1, 1:nrow(df)] .= _check_weights(df[!, weight_name], weight_name, " per group")
         end
         if !isnothing(offset)
             offset[i][:, 1, 1:nrow(df)] .= Matrix(df[:, offset_names])'
